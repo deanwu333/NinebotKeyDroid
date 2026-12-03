@@ -1,0 +1,61 @@
+# NinebotKeyDroid —— 九号车蓝牙凭证取证（安卓版）
+
+NinebotKey（iOS）的安卓等价物。协议实现参照 CarWithin（AGPL-3.0）的九号车辆配对模块
+`NinebotBleProtocol.kt` / `NinebotVehicleBle.kt`（android-v1.0.7），按其字节行为全新编写。
+
+**功能**：扫车 → 读认证参数(0x5B) → **验证已有密码** 或 **配对生成新密码（按车上 P 键）** → 导出凭证 JSON（可直接填 NinebotDash 的 SN / 密码 / 蓝牙名 三要素）。
+
+- 密码由手机本地 `SecureRandom` 生成，16 或 32 字节可选（NinebotDash 两者都认，Enc2 密钥只取前 16 字节）。
+- 不经过任何服务器；凭证同时落一份 JSONL 到应用外部目录：
+  `/sdcard/Android/data/com.example.ninebotkeydroid/files/ninebot_credentials.jsonl`
+- 最低 Android 8.0（API 26）；零第三方依赖，只有 Kotlin 标准库 + 框架 API。
+
+## 构建
+
+用 Android Studio（Hedgehog 2023.1.1 及以上）打开本项目，或命令行（需 JDK 17）：
+
+```bash
+./gradlew assembleDebug        # Windows: gradlew.bat assembleDebug
+```
+
+产物：`app/build/outputs/apk/debug/app-debug.apk`。
+工具链：AGP 8.2.2 / Gradle 8.5 / Kotlin 1.9.22 / compileSdk 34。
+
+## 使用
+
+1. 车通电 → 「扫描九号车辆」→ 列表选车（显示 ver / SN 长度 / RSSI）。
+2. 连接成功后自动读认证参数，界面显示 `authParam` 与 `SN`。
+3. **验证已有密码**：把 32/64 位 hex 粘进密码框 → 「验证密码」。
+   - `idx=1` → 密码有效；`idx=0` → 协议通但密码不对；帧认证失败 → 密码不对或车不走 Enc2。
+4. **配对生成新凭证**：选密码长度 → 「配对生成新密码」→ 等提示后**短按车上 P 键**（60 秒内）
+   → 车回 `idx=1` → 凭证 JSON 显示、自动复制/分享、落文件。
+5. 日志区记录所有帧方向与命令字；重要事件同时写 logcat（过滤 `NinebotKeyDroid`）。
+
+## 凭证 JSON 格式
+
+```json
+{
+  "sn": "…hex…",
+  "pwd": "…64位hex（16字节密码则为32位）…",
+  "bt_name": "车辆蓝牙名",
+  "auth_param": "…16字节hex…",
+  "adv_version": 2,
+  "created_at": "yyyy-MM-dd HH:mm:ss",
+  "tool": "NinebotKeyDroid"
+}
+```
+
+## 必须知道的事
+
+- `0x5C SET_PWD` 会**覆盖车端保存的密码**：配对成功后官方"九号出行"会提示重新配对（顶号）；
+  在官方 App 重新走一次配对即可恢复，但本 App / CarWithin / NinebotDash 的旧凭证随即失效。
+- 广播 `ver=3`（Gen3）的车可能不走 Enc2（0x5B 无响应），走云端 session-token，本工具不支持。
+- 加密与 CarWithin / NinebotDashX 逐字节一致（AES-128 自定义 CTR + CBC-MAC、5A A5 帧、
+  tx/rx 32 位防重放）。互操作向量：CarWithin 的 `NinebotBleProtocolTest` 与 NinebotKey 的
+  iOS 向量均可在本实现上复算。
+
+## 许可
+
+- 本项目参照 AGPL-3.0 的 CarWithin 协议实现编写：**以 AGPL-3.0 发布**，分发时请遵守
+  相应开源义务（附源码或提供获取途径）。
+- 协议常量与帧格式属于协议事实；不要把 NinebotKey（无许可证，保留所有权利）的代码复制进来。
